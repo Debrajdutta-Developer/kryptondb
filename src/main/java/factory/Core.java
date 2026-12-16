@@ -133,6 +133,21 @@ public class Core {
                     int checksum = raf.readInt();
                     pointer = raf.getFilePointer();
 
+                    ByteBuffer record = ByteBuffer.allocate(
+                        8 + 4 + opBytes.length + 4 + keyBytes.length + 4 + valBytes.length + 4
+                    );
+                    record.putLong(txId);
+                    record.putInt(opBytes.length).put(opBytes);
+                    record.putInt(keyBytes.length).put(keyBytes);
+                    record.putInt(valBytes.length).put(valBytes);
+                    record.putInt(checksum);
+                    CRC32 crc = new CRC32();
+                    crc.update(record.array(), 0, record.capacity() - Integer.BYTES);
+                    if ((int) crc.getValue() != checksum) {
+                        throw new java.io.IOException("WAL checksum mismatch at offset " + (pointer - record.capacity()));
+                    }
+                    txSequence.accumulateAndGet(txId, Math::max);
+
                     if ("PUT".equals(op)) {
                         memoryStore.put(key, value);
                     } else if ("ROLLBACK".equals(op)) {
