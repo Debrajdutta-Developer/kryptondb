@@ -1,6 +1,7 @@
 package factory;
 
 import java.io.File;
+import java.io.RandomAccessFile;
 import java.util.Map;
 
 public class CoreTest {
@@ -70,6 +71,23 @@ public class CoreTest {
             // Test 8: Database closure
             db.close();
             check(db.isClosed(), "Database should report closed state");
+
+            // Test 9: WAL recovery must reject a corrupted record.
+            File walFile = new File(tmpDir, "krypton.wal");
+            try (RandomAccessFile raf = new RandomAccessFile(walFile, "rw")) {
+                raf.seek(12);
+                int original = raf.read();
+                raf.seek(12);
+                raf.write(original ^ 0x01);
+            }
+            boolean checksumMismatchRejected = false;
+            try {
+                new Core.Database(tmpDir);
+            } catch (Exception e) {
+                checksumMismatchRejected = e.getMessage() != null &&
+                    e.getMessage().contains("WAL checksum mismatch");
+            }
+            check(checksumMismatchRejected, "WAL recovery rejects records with invalid CRC32 checksums");
 
             System.out.println("All " + checksPassed + " Core unit tests passed successfully.");
         } catch (Exception e) {
