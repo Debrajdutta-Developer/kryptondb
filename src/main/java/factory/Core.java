@@ -105,6 +105,7 @@ public class Core {
 
         private void recoverFromWal() throws Exception {
             if (!walFile.exists()) return;
+            long validLength = 0;
             try (RandomAccessFile raf = new RandomAccessFile(walFile, "r")) {
                 long length = raf.length();
                 long pointer = 0;
@@ -144,6 +145,9 @@ public class Core {
                     CRC32 crc = new CRC32();
                     crc.update(record.array(), 0, record.capacity() - Integer.BYTES);
                     if ((int) crc.getValue() != checksum) {
+                        if (pointer == length) {
+                            break; // A corrupt final record is treated as a crash-truncated tail.
+                        }
                         throw new java.io.IOException("WAL checksum mismatch at offset " + (pointer - record.capacity()));
                     }
                     txSequence.accumulateAndGet(txId, Math::max);
@@ -153,6 +157,12 @@ public class Core {
                     } else if ("ROLLBACK".equals(op)) {
                         // Reverting transaction effects
                     }
+                    validLength = pointer;
+                }
+            }
+            if (walFile.length() > validLength) {
+                try (RandomAccessFile repair = new RandomAccessFile(walFile, "rw")) {
+                    repair.setLength(validLength);
                 }
             }
         }
